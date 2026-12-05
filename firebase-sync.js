@@ -3,23 +3,24 @@ import {
   getApps
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import {
-  getFirestore,
-  collection,
-  doc,
-  setDoc,
-  deleteDoc,
-  onSnapshot,
-  writeBatch
-} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+  getDatabase,
+  ref,
+  set,
+  update,
+  remove,
+  onValue
+} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
 
 export function isFirebaseConfigValid(config) {
   return Boolean(
     config &&
-      typeof config.apiKey === "string" &&
-      config.apiKey.trim().length > 0 &&
-      typeof config.projectId === "string" &&
-      config.projectId.trim().length > 0
+      typeof config.databaseURL === "string" &&
+      /^https:\/\/.+/.test(config.databaseURL.trim())
   );
+}
+
+export function sanitizeDbKey(id) {
+  return String(id || "").replace(/[.#$\[\]/]/g, "_");
 }
 
 /**
@@ -29,15 +30,16 @@ export function parseFirebaseConfigSnippet(raw) {
   const text = String(raw || "").trim();
   if (!text) return null;
 
-  // Extract object literal if user pasted `const firebaseConfig = { ... };`
   const firstBrace = text.indexOf("{");
   const lastBrace = text.lastIndexOf("}");
-  const slice = firstBrace !== -1 && lastBrace > firstBrace ? text.slice(firstBrace, lastBrace + 1) : text;
+  const slice =
+    firstBrace !== -1 && lastBrace > firstBrace
+      ? text.slice(firstBrace, lastBrace + 1)
+      : text;
 
   try {
     return JSON.parse(slice);
   } catch (_) {
-    // Convert unquoted JS object keys and single quotes to JSON
     const normalized = slice
       .replace(/\/\/.*$/gm, "")
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -51,7 +53,7 @@ export function parseFirebaseConfigSnippet(raw) {
 export class FirebaseSyncClient {
   constructor() {
     this.db = null;
-    this.collectionName = "pantry_items";
+    this.dbPath = "pantry_items";
     this.unsubscribe = null;
     this.connected = false;
   }
@@ -65,43 +67,57 @@ export class FirebaseSyncClient {
     this.connected = false;
   }
 
-  connect(config, collectionName, callbacks = {}) {
+  connect(config, dbPath, callbacks = {}) {
     this.disconnect();
 
     if (!isFirebaseConfigValid(config)) {
-      throw new Error("Missing required Firebase apiKey or projectId.");
+      throw new Error("Missing a valid Firebase Realtime Database URL (https://...).");
     }
 
-    const cleanCollection = (collectionName || "pantry_items").trim() || "pantry_items";
-    this.collectionName = cleanCollection;
+    const cleanPath = (dbPath || "pantry_items").trim().replace(/^\/+|\/+$/g, "") || "pantry_items";
+    this.dbPath = cleanPath;
 
-    const appName = `pantry_${config.projectId}_${config.apiKey.slice(-6)}`;
-    const existing = getApps().find((a) => a.name === appName);
-    const app = existing || initializeApp(config, appName);
+    const cleanConfig = { ...config };
+    // Filter out empty optional strings so Firebase SDK initializes cleanly
+    for (const key of Object.keys(cleanConfig)) {
+      if (typeof cleanConfig[key] === "string" && cleanConfig[key].trim() === "") {
+        delete cleanConfig[key];
+      }
+    }
 
-    this.db = getFirestore(app);
+    const appTag = `${cleanConfig.projectId || "rtdb"}_${cleanConfig.databaseURL}`
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .slice(0, 48);
+    const existing = getApps().find((a) => a.name === appTag);
+    const app = existing || initializeApp(cleanConfig, appTag);
+
+    this.db = getDatabase(app, cleanConfig.databaseURL);
 
     let isFirstSnapshot = true;
-    const colRef = collection(this.db, this.collectionName);
+    const listRef = ref(this.db, this.dbPath);
 
-    this.unsubscribe = onSnapshot(
-      colRef,
+    this.unsubscribe = onValue(
+      listRef,
       (snapshot) => {
+        const val = snapshot.val();
         const items = [];
-        snapshot.forEach((docSnap) => {
-          const data = docSnap.data() || {};
-          items.push({
-            id: docSnap.id,
-            name: String(data.name || ""),
-            location: data.location === "Storage Room" ? "Storage Room" : "Kitchen",
-            category: String(data.category || ""),
-            quantity: Number.isFinite(Number(data.quantity)) ? Number(data.quantity) : 0,
-            unit: String(data.unit || "pcs"),
-            expiryDate: String(data.expiryDate || ""),
-            notes: String(data.notes || ""),
-            createdAt: Number(data.createdAt) || Date.now()
-          });
-        });
+
+        if (val && typeof val === "object") {
+          for (const [key, data] of Object.entries(val)) {
+            if (!data || typeof data !== "object") continue;
+            items.push({
+              id: sanitizeDbKey(data.id || key),
+              name: String(data.name || ""),
+              location: data.location === "Storage Room" ? "Storage Room" : "Kitchen",
+              category: String(data.category || ""),
+              quantity: Number.isFinite(Number(data.quantity)) ? Number(data.quantity) : 0,
+              unit: String(data.unit || "pcs"),
+              expiryDate: String(data.expiryDate || ""),
+              notes: String(data.notes || ""),
+              createdAt: Number(data.createdAt) || Date.now()
+            });
+          }
+        }
 
         this.connected = true;
         if (callbacks.onItems) {
@@ -118,8 +134,10 @@ export class FirebaseSyncClient {
     );
   }
 
-  toFirestoreDoc(item) {
+  toRtdbRecord(item) {
+    const id = sanitizeDbKey(item.id);
     return {
+      id,
       name: String(item.name || "").trim(),
       location: item.location === "Storage Room" ? "Storage Room" : "Kitchen",
       category: String(item.category || "").trim(),
@@ -134,58 +152,41 @@ export class FirebaseSyncClient {
 
   async upsertItem(item) {
     if (!this.db) return;
-    const ref = doc(this.db, this.collectionName, item.id);
-    await setDoc(ref, this.toFirestoreDoc(item));
+    const key = sanitizeDbKey(item.id);
+    const itemRef = ref(this.db, `${this.dbPath}/${key}`);
+    await set(itemRef, this.toRtdbRecord(item));
   }
 
   async deleteItem(id) {
     if (!this.db) return;
-    const ref = doc(this.db, this.collectionName, id);
-    await deleteDoc(ref);
+    const key = sanitizeDbKey(id);
+    const itemRef = ref(this.db, `${this.dbPath}/${key}`);
+    await remove(itemRef);
   }
 
   async pushAll(items) {
     if (!this.db) {
-      throw new Error("Firebase is not connected.");
+      throw new Error("Firebase Realtime Database is not connected.");
     }
     const list = Array.isArray(items) ? items : [];
-    const CHUNK_SIZE = 400;
-    for (let i = 0; i < list.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(this.db);
-      const chunk = list.slice(i, i + CHUNK_SIZE);
-      for (const item of chunk) {
-        const ref = doc(this.db, this.collectionName, item.id);
-        batch.set(ref, this.toFirestoreDoc(item));
-      }
-      await batch.commit();
+    const updates = {};
+    for (const item of list) {
+      const key = sanitizeDbKey(item.id);
+      updates[key] = this.toRtdbRecord(item);
+    }
+    if (Object.keys(updates).length > 0) {
+      await update(ref(this.db, this.dbPath), updates);
     }
     return list.length;
   }
 
-  async replaceAll(newItems, previousIds = []) {
+  async replaceAll(newItems) {
     if (!this.db) return;
-    const nextIds = new Set(newItems.map((i) => i.id));
-    const toDelete = previousIds.filter((id) => !nextIds.has(id));
-
-    const ops = [];
-    for (const id of toDelete) {
-      ops.push({ type: "delete", id });
-    }
+    const payload = {};
     for (const item of newItems) {
-      ops.push({ type: "set", item });
+      const key = sanitizeDbKey(item.id);
+      payload[key] = this.toRtdbRecord(item);
     }
-
-    const CHUNK_SIZE = 400;
-    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(this.db);
-      for (const op of ops.slice(i, i + CHUNK_SIZE)) {
-        if (op.type === "delete") {
-          batch.delete(doc(this.db, this.collectionName, op.id));
-        } else {
-          batch.set(doc(this.db, this.collectionName, op.item.id), this.toFirestoreDoc(op.item));
-        }
-      }
-      await batch.commit();
-    }
+    await set(ref(this.db, this.dbPath), Object.keys(payload).length > 0 ? payload : null);
   }
 }

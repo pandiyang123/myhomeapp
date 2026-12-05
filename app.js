@@ -1,4 +1,4 @@
-import { DEFAULT_FIREBASE_CONFIG, DEFAULT_COLLECTION_NAME } from "./firebase-config.js";
+import { DEFAULT_FIREBASE_CONFIG, DEFAULT_DB_PATH } from "./firebase-config.js";
 import {
   FirebaseSyncClient,
   isFirebaseConfigValid,
@@ -23,7 +23,7 @@ const state = {
   alertDismissedKey: "",
   lastNotifiedKey: "",
   firebaseConfig: null,
-  firebaseCollection: DEFAULT_COLLECTION_NAME,
+  firebaseCollection: DEFAULT_DB_PATH,
   syncStatus: "local", // "local" | "connecting" | "connected" | "error"
   syncError: ""
 };
@@ -89,9 +89,9 @@ const state = {
     closeFirebaseModalBtn: document.getElementById("closeFirebaseModalBtn"),
     firebaseStatusBox: document.getElementById("firebaseStatusBox"),
     fbPasteInput: document.getElementById("fbPasteInput"),
+    fbDatabaseURL: document.getElementById("fbDatabaseURL"),
     fbApiKey: document.getElementById("fbApiKey"),
     fbProjectId: document.getElementById("fbProjectId"),
-    fbAuthDomain: document.getElementById("fbAuthDomain"),
     fbAppId: document.getElementById("fbAppId"),
     fbCollection: document.getElementById("fbCollection"),
     fbDisconnectBtn: document.getElementById("fbDisconnectBtn"),
@@ -889,7 +889,7 @@ const state = {
           state.alertDismissedKey = "";
           saveItems();
           if (firebaseSync.connected) {
-            firebaseSync.replaceAll(valid, prevIds).catch((err) => {
+            firebaseSync.replaceAll(valid).catch((err) => {
               showToast(`Cloud import failed: ${err.message}`);
             });
           }
@@ -910,7 +910,7 @@ const state = {
       state.alertDismissedKey = "";
       saveItems();
       if (firebaseSync.connected) {
-        firebaseSync.replaceAll(samples, prevIds).catch((err) => {
+        firebaseSync.replaceAll(samples).catch((err) => {
           showToast(`Cloud sync failed: ${err.message}`);
         });
       }
@@ -925,7 +925,7 @@ const state = {
         state.items = [];
         saveItems();
         if (firebaseSync.connected) {
-          firebaseSync.replaceAll([], prevIds).catch((err) => {
+          firebaseSync.replaceAll([]).catch((err) => {
             showToast(`Cloud clear failed: ${err.message}`);
           });
         }
@@ -944,9 +944,9 @@ const state = {
       try {
         const parsed = parseFirebaseConfigSnippet(els.fbPasteInput.value);
         if (parsed && typeof parsed === "object") {
+          if (parsed.databaseURL) els.fbDatabaseURL.value = parsed.databaseURL;
           if (parsed.apiKey) els.fbApiKey.value = parsed.apiKey;
           if (parsed.projectId) els.fbProjectId.value = parsed.projectId;
-          if (parsed.authDomain) els.fbAuthDomain.value = parsed.authDomain;
           if (parsed.appId) els.fbAppId.value = parsed.appId;
         }
       } catch (_) {
@@ -957,21 +957,21 @@ const state = {
     els.firebaseForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const config = {
+        databaseURL: els.fbDatabaseURL.value.trim(),
         apiKey: els.fbApiKey.value.trim(),
         projectId: els.fbProjectId.value.trim(),
-        authDomain: els.fbAuthDomain.value.trim(),
         appId: els.fbAppId.value.trim()
       };
-      const collectionName = els.fbCollection.value.trim() || DEFAULT_COLLECTION_NAME;
+      const dbPath = els.fbCollection.value.trim() || DEFAULT_DB_PATH;
 
       if (!isFirebaseConfigValid(config)) {
-        setSyncState("error", "Please enter both API Key and Project ID.");
+        setSyncState("error", "Please enter a valid Realtime Database URL (https://...).");
         return;
       }
 
-      saveFirebaseConfig(config, collectionName);
-      connectToFirebase(config, collectionName);
-      showToast("Connecting to Firebase...");
+      saveFirebaseConfig(config, dbPath);
+      connectToFirebase(config, dbPath);
+      showToast("Connecting to Firebase Realtime Database...");
     });
 
     els.fbPushLocalBtn.addEventListener("click", async () => {
@@ -990,9 +990,9 @@ const state = {
 
     els.fbDisconnectBtn.addEventListener("click", () => {
       firebaseSync.disconnect();
-      localStorage.removeItem(FIREBASE_STORAGE_KEY);
+      localStorage.setItem(FIREBASE_STORAGE_KEY, JSON.stringify({ disabled: true }));
       state.firebaseConfig = null;
-      state.firebaseCollection = DEFAULT_COLLECTION_NAME;
+      state.firebaseCollection = DEFAULT_DB_PATH;
       setSyncState("local");
       closeFirebaseModal();
       showToast("Switched to local browser storage");
@@ -1002,9 +1002,12 @@ const state = {
   function loadFirebaseSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(FIREBASE_STORAGE_KEY) || "null");
+      if (saved && saved.disabled) {
+        return;
+      }
       if (saved && isFirebaseConfigValid(saved.config)) {
         state.firebaseConfig = saved.config;
-        state.firebaseCollection = saved.collectionName || DEFAULT_COLLECTION_NAME;
+        state.firebaseCollection = saved.collectionName || DEFAULT_DB_PATH;
         return;
       }
     } catch (_) {
@@ -1013,7 +1016,7 @@ const state = {
 
     if (isFirebaseConfigValid(DEFAULT_FIREBASE_CONFIG)) {
       state.firebaseConfig = { ...DEFAULT_FIREBASE_CONFIG };
-      state.firebaseCollection = DEFAULT_COLLECTION_NAME;
+      state.firebaseCollection = DEFAULT_DB_PATH;
     }
   }
 
@@ -1036,19 +1039,19 @@ const state = {
     if (status === "connecting") {
       els.cloudSyncBtn.classList.add("is-connecting");
       els.cloudSyncText.textContent = "Connecting...";
-      els.firebaseStatusBox.textContent = "Connecting to Cloud Firestore...";
+      els.firebaseStatusBox.textContent = "Connecting to Firebase Realtime Database...";
       els.fbPushLocalBtn.disabled = true;
     } else if (status === "connected") {
       els.cloudSyncBtn.classList.add("is-connected");
       els.cloudSyncText.textContent = "Firebase Synced";
       els.firebaseStatusBox.classList.add("is-connected");
-      els.firebaseStatusBox.textContent = `Connected to project "${state.firebaseConfig?.projectId}" (collection: ${state.firebaseCollection}).`;
+      els.firebaseStatusBox.textContent = `Connected to ${state.firebaseConfig?.databaseURL} (path: /${state.firebaseCollection}).`;
       els.fbPushLocalBtn.disabled = false;
     } else if (status === "error") {
       els.cloudSyncBtn.classList.add("is-error");
       els.cloudSyncText.textContent = "Sync Error";
       els.firebaseStatusBox.classList.add("is-error");
-      els.firebaseStatusBox.textContent = `Firebase error: ${errorMessage || "Check config & Firestore security rules."}`;
+      els.firebaseStatusBox.textContent = `Firebase error: ${errorMessage || "Check databaseURL & Realtime Database rules."}`;
       els.fbPushLocalBtn.disabled = !firebaseSync.connected;
     } else {
       els.cloudSyncText.textContent = "Local Only";
@@ -1065,7 +1068,7 @@ const state = {
         onItems: (remoteItems, { isFirstSnapshot }) => {
           setSyncState("connected");
           if (remoteItems.length === 0 && isFirstSnapshot && state.items.length > 0) {
-            showToast("Firebase connected! Cloud is empty — click 'Push Local Items' to upload.");
+            showToast("Firebase connected! Database is empty — click 'Push Local Items' to upload.");
             return;
           }
           state.items = remoteItems.filter(isValidItem);
@@ -1084,11 +1087,11 @@ const state = {
   function openFirebaseModal() {
     els.fbPasteInput.value = "";
     const cfg = state.firebaseConfig || DEFAULT_FIREBASE_CONFIG;
+    els.fbDatabaseURL.value = cfg.databaseURL || "";
     els.fbApiKey.value = cfg.apiKey || "";
     els.fbProjectId.value = cfg.projectId || "";
-    els.fbAuthDomain.value = cfg.authDomain || "";
     els.fbAppId.value = cfg.appId || "";
-    els.fbCollection.value = state.firebaseCollection || DEFAULT_COLLECTION_NAME;
+    els.fbCollection.value = state.firebaseCollection || DEFAULT_DB_PATH;
     setSyncState(state.syncStatus, state.syncError);
 
     if (typeof els.firebaseModal.showModal === "function") {

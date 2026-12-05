@@ -19,7 +19,7 @@
       </div>
 
       <div class="topbar-actions">
-        <button id="cloudSyncBtn" class="btn btn-ghost sync-pill" type="button" title="Configure Firebase Firestore sync">
+        <button id="cloudSyncBtn" class="btn btn-ghost sync-pill" type="button" title="Configure Firebase Realtime Database sync">
           <span class="sync-dot" aria-hidden="true"></span>
           <span id="cloudSyncText">Local Only</span>
         </button>
@@ -250,32 +250,32 @@
       <div class="form-grid">
         <div class="form-field full">
           <label for="fbPasteInput">Quick Paste <code>firebaseConfig</code> (optional)</label>
-          <textarea id="fbPasteInput" rows="3" placeholder='Paste { apiKey: "...", projectId: "...", ... } from Firebase Console'></textarea>
+          <textarea id="fbPasteInput" rows="3" placeholder='Paste { apiKey: "...", databaseURL: "https://...", projectId: "..." } from Firebase Console'></textarea>
+        </div>
+
+        <div class="form-field full">
+          <label for="fbDatabaseURL">Realtime Database URL <span class="req">*</span></label>
+          <input id="fbDatabaseURL" type="url" placeholder="https://myapp-21ad9-default-rtdb.firebaseio.com" autocomplete="off" />
         </div>
 
         <div class="form-field">
-          <label for="fbApiKey">API Key <span class="req">*</span></label>
+          <label for="fbProjectId">Project ID</label>
+          <input id="fbProjectId" type="text" placeholder="myapp-21ad9" autocomplete="off" />
+        </div>
+
+        <div class="form-field">
+          <label for="fbCollection">Database Path</label>
+          <input id="fbCollection" type="text" value="pantry_items" placeholder="pantry_items" autocomplete="off" />
+        </div>
+
+        <div class="form-field">
+          <label for="fbApiKey">API Key (optional)</label>
           <input id="fbApiKey" type="text" placeholder="AIzaSy..." autocomplete="off" />
         </div>
 
         <div class="form-field">
-          <label for="fbProjectId">Project ID <span class="req">*</span></label>
-          <input id="fbProjectId" type="text" placeholder="my-home-app" autocomplete="off" />
-        </div>
-
-        <div class="form-field">
-          <label for="fbAuthDomain">Auth Domain</label>
-          <input id="fbAuthDomain" type="text" placeholder="my-home-app.firebaseapp.com" autocomplete="off" />
-        </div>
-
-        <div class="form-field">
-          <label for="fbAppId">App ID</label>
+          <label for="fbAppId">App ID (optional)</label>
           <input id="fbAppId" type="text" placeholder="1:123456:web:abc..." autocomplete="off" />
-        </div>
-
-        <div class="form-field full">
-          <label for="fbCollection">Firestore Collection Name</label>
-          <input id="fbCollection" type="text" value="pantry_items" placeholder="pantry_items" autocomplete="off" />
         </div>
       </div>
 

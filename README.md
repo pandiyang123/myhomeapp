@@ -1,6 +1,6 @@
 # Pantry & Storage Tracker
 
-A lightweight, zero-build web app for tracking kitchen and storage room inventory, quantities, and expiry dates with expiry alerts, instant search, Vercel static hosting, and optional Firebase Cloud Firestore sync.
+A lightweight, zero-build web app for tracking kitchen and storage room inventory, quantities, and expiry dates with expiry alerts, instant search, Vercel static hosting, and **Firebase Realtime Database** sync.
 
 ## Features
 - Separate tracking for **Kitchen** and **Storage Room** items
@@ -8,27 +8,24 @@ A lightweight, zero-build web app for tracking kitchen and storage room inventor
 - Instant search across item name, category, location, notes, and expiry date
 - Room, category, and status filters plus sorting
 - Quick quantity `−` / `+` controls, JSON export/import, and `localStorage` persistence
-- **Firebase Cloud Firestore Sync**: Real-time multi-device sync + one-click **Push Local Items**
+- **Firebase Realtime Database Sync**: Real-time multi-device sync (`myapp-21ad9-default-rtdb`) + one-click **Push Local Items**
 
-## Firebase Setup (Cloud Firestore)
-1. Create a project in the [Firebase Console](https://console.firebase.google.com/) and enable **Cloud Firestore**.
-2. Register a **Web App** in Project Settings and copy your `firebaseConfig`.
-3. Either:
-   - **Option A (recommended for Vercel)**: Paste your values into [`firebase-config.js`](firebase-config.js) before pushing to GitHub/Vercel so all devices connect automatically, **or**
-   - **Option B (in the browser)**: Click **Local Only** in the top bar, paste your `firebaseConfig` into **Firebase Cloud Sync**, click **Save & Connect**, and click **Push Local Items**.
+## Firebase Realtime Database Setup
+Pre-configured in [`firebase-config.js`](firebase-config.js) for project `myapp-21ad9` (`https://myapp-21ad9-default-rtdb.firebaseio.com`, path `/pantry_items`).
 
-Example Firestore Security Rules (for testing or private household setup):
-```js
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /pantry_items/{itemId} {
-      allow read, write: if true;
-    }
-  }
-}
-```
-> For production use with public URLs, consider adding Firebase Authentication or restricting access rules to authenticated users.
+1. In [Firebase Console → Realtime Database → Rules](https://console.firebase.google.com/project/myapp-21ad9/database/myapp-21ad9-default-rtdb/rules), ensure read/write access is enabled for testing (or scoped to authenticated users for production):
+   ```json
+   {
+     "rules": {
+       "pantry_items": {
+         ".read": true,
+         ".write": true
+       }
+     }
+   }
+   ```
+2. If your database URL uses a regional domain (for example `.asia-southeast1.firebasedatabase.app` or `.europe-west1.firebasedatabase.app`), update `databaseURL` in [`firebase-config.js`](firebase-config.js) or in the in-app **Firebase Sync** modal.
+3. Click **Firebase Synced** in the top bar and click **Push Local Items** to upload your existing items into `/pantry_items`.
 
 ## Deploy to Vercel
 1. Push this repository to GitHub (`git push -u origin main`).
