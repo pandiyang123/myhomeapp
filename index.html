@@ -226,6 +226,21 @@
           <label for="itemNotes">Shelf / Notes</label>
           <input id="itemNotes" type="text" maxlength="120" placeholder="e.g., Top fridge shelf, Rack B2, Opened on Monday" />
         </div>
+
+        <div class="form-field full">
+          <label for="itemImageInput">Item Photo (optional)</label>
+          <div class="photo-upload-row">
+            <label class="btn btn-ghost btn-sm file-btn" for="itemImageInput">
+              📷 Choose / Take Photo
+            </label>
+            <input id="itemImageInput" type="file" accept="image/*" hidden />
+            <button id="removeImageBtn" class="btn btn-ghost btn-sm hidden" type="button">Remove Photo</button>
+            <span id="itemImageMeta" class="photo-meta">Auto-compressed (~20–50 KB) — no storage subscription needed</span>
+          </div>
+          <div id="itemImagePreviewWrap" class="photo-preview-wrap hidden">
+            <img id="itemImagePreview" alt="Selected item preview" />
+          </div>
+        </div>
       </div>
 
       <div class="modal-footer">
@@ -287,6 +302,17 @@
         </div>
       </div>
     </form>
+  </dialog>
+
+  <!-- Photo Lightbox Modal -->
+  <dialog id="photoModal" class="modal photo-modal" aria-labelledby="photoModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="photoModalTitle">Item Photo</h2>
+        <button id="closePhotoModalBtn" class="icon-btn" type="button" aria-label="Close photo preview">&times;</button>
+      </div>
+      <img id="photoModalImg" class="photo-modal-img" alt="Item photo preview" />
+    </div>
   </dialog>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>

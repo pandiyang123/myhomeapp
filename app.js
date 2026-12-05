@@ -22,6 +22,7 @@ const state = {
   sort: "expiry-asc",
   alertDismissedKey: "",
   lastNotifiedKey: "",
+  draftImageData: "",
   firebaseConfig: null,
   firebaseCollection: DEFAULT_DB_PATH,
   syncStatus: "local", // "local" | "connecting" | "connected" | "error"
@@ -79,8 +80,18 @@ const state = {
     itemUnit: document.getElementById("itemUnit"),
     itemExpiry: document.getElementById("itemExpiry"),
     itemNotes: document.getElementById("itemNotes"),
+    itemImageInput: document.getElementById("itemImageInput"),
+    removeImageBtn: document.getElementById("removeImageBtn"),
+    itemImageMeta: document.getElementById("itemImageMeta"),
+    itemImagePreviewWrap: document.getElementById("itemImagePreviewWrap"),
+    itemImagePreview: document.getElementById("itemImagePreview"),
     closeModalBtn: document.getElementById("closeModalBtn"),
     cancelModalBtn: document.getElementById("cancelModalBtn"),
+
+    photoModal: document.getElementById("photoModal"),
+    photoModalTitle: document.getElementById("photoModalTitle"),
+    photoModalImg: document.getElementById("photoModalImg"),
+    closePhotoModalBtn: document.getElementById("closePhotoModalBtn"),
 
     cloudSyncBtn: document.getElementById("cloudSyncBtn"),
     cloudSyncText: document.getElementById("cloudSyncText"),
@@ -282,8 +293,91 @@ const state = {
     );
   }
 
+  function isSafeImageDataUrl(val) {
+    return typeof val === "string" && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(val);
+  }
+
+  function dataUrlByteSize(dataUrl) {
+    const base64 = String(dataUrl || "").split(",")[1] || "";
+    return Math.round((base64.length * 3) / 4);
+  }
+
+  function loadImageElement(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Could not read image file"));
+      };
+      img.src = url;
+    });
+  }
+
+  async function compressImageFile(file) {
+    const img = await loadImageElement(file);
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas is unavailable");
+
+    const attempts = [
+      { maxDim: 420, quality: 0.74 },
+      { maxDim: 360, quality: 0.62 },
+      { maxDim: 280, quality: 0.52 }
+    ];
+
+    let bestUrl = "";
+    for (const { maxDim, quality } of attempts) {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      // Prefer WebP when supported, otherwise JPEG
+      let candidate = canvas.toDataURL("image/webp", quality);
+      if (!candidate.startsWith("data:image/webp")) {
+        candidate = canvas.toDataURL("image/jpeg", quality);
+      }
+      bestUrl = candidate;
+      if (dataUrlByteSize(candidate) <= 65 * 1024) {
+        break;
+      }
+    }
+
+    if (dataUrlByteSize(bestUrl) > 180 * 1024) {
+      throw new Error("Image is still too large after compression");
+    }
+    return bestUrl;
+  }
+
+  function setDraftImage(dataUrl) {
+    const valid = isSafeImageDataUrl(dataUrl) ? dataUrl : "";
+    state.draftImageData = valid;
+    if (valid) {
+      const kb = Math.max(1, Math.round(dataUrlByteSize(valid) / 1024));
+      els.itemImagePreview.src = valid;
+      els.itemImagePreviewWrap.classList.remove("hidden");
+      els.removeImageBtn.classList.remove("hidden");
+      els.itemImageMeta.textContent = `Ready (${kb} KB compressed)`;
+    } else {
+      els.itemImagePreview.removeAttribute("src");
+      els.itemImagePreviewWrap.classList.add("hidden");
+      els.removeImageBtn.classList.add("hidden");
+      els.itemImageMeta.textContent = "Auto-compressed (~20–50 KB) — no storage subscription needed";
+    }
+  }
+
   function saveItems() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.items));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.items));
+    } catch (_) {
+      showToast("Browser local cache is full; data is still synced to Firebase.");
+    }
   }
 
   function saveSettings() {
@@ -558,9 +652,15 @@ const state = {
         const notesHtml = item.notes
           ? `<p class="item-notes">📝 ${highlightMatch(item.notes, query)}</p>`
           : "";
+        const photoHtml = isSafeImageDataUrl(item.imageData)
+          ? `<button class="item-thumb-btn" type="button" data-action="preview-photo" aria-label="View photo of ${escapeHtml(item.name)}">
+               <img src="${item.imageData}" alt="${escapeHtml(item.name)}" loading="lazy" />
+             </button>`
+          : "";
 
         return `
           <article class="item-card status-${item.status}" data-id="${escapeHtml(item.id)}">
+            ${photoHtml}
             <div class="card-top">
               <div>
                 <h3 class="item-name">${highlightMatch(item.name, query)}</h3>
@@ -595,6 +695,7 @@ const state = {
 
   function openModal(item = null) {
     els.itemForm.reset();
+    els.itemImageInput.value = "";
     if (item) {
       els.modalTitle.textContent = "Edit Item";
       els.itemId.value = item.id;
@@ -605,6 +706,7 @@ const state = {
       els.itemUnit.value = item.unit || "pcs";
       els.itemExpiry.value = item.expiryDate;
       els.itemNotes.value = item.notes || "";
+      setDraftImage(item.imageData || "");
     } else {
       els.modalTitle.textContent = "Add Item";
       els.itemId.value = "";
@@ -612,6 +714,7 @@ const state = {
       els.itemQty.value = "1";
       els.itemUnit.value = "pcs";
       els.itemExpiry.value = addDaysISO(7);
+      setDraftImage("");
     }
 
     if (typeof els.itemModal.showModal === "function") {
@@ -739,6 +842,40 @@ const state = {
       if (e.target === els.itemModal) closeModal();
     });
 
+    els.closePhotoModalBtn.addEventListener("click", () => {
+      if (typeof els.photoModal.close === "function") els.photoModal.close();
+      else els.photoModal.removeAttribute("open");
+    });
+    els.photoModal.addEventListener("click", (e) => {
+      if (e.target === els.photoModal) {
+        if (typeof els.photoModal.close === "function") els.photoModal.close();
+        else els.photoModal.removeAttribute("open");
+      }
+    });
+
+    els.itemImageInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        showToast("Please select an image file");
+        return;
+      }
+      els.itemImageMeta.textContent = "Compressing photo...";
+      try {
+        const compressed = await compressImageFile(file);
+        setDraftImage(compressed);
+      } catch (err) {
+        setDraftImage(state.draftImageData);
+        showToast(err?.message || "Could not process image");
+      }
+      e.target.value = "";
+    });
+
+    els.removeImageBtn.addEventListener("click", () => {
+      els.itemImageInput.value = "";
+      setDraftImage("");
+    });
+
     els.itemForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const name = els.itemName.value.trim();
@@ -756,6 +893,7 @@ const state = {
         unit: els.itemUnit.value.trim() || "pcs",
         expiryDate,
         notes: els.itemNotes.value.trim(),
+        imageData: state.draftImageData || "",
         createdAt: Date.now()
       };
 
@@ -810,6 +948,13 @@ const state = {
         render();
       } else if (action === "edit") {
         openModal(item);
+      } else if (action === "preview-photo") {
+        if (isSafeImageDataUrl(item.imageData)) {
+          els.photoModalTitle.textContent = item.name;
+          els.photoModalImg.src = item.imageData;
+          if (typeof els.photoModal.showModal === "function") els.photoModal.showModal();
+          else els.photoModal.setAttribute("open", "");
+        }
       } else if (action === "delete") {
         state.items.splice(idx, 1);
         saveItems();
@@ -878,7 +1023,8 @@ const state = {
             quantity: Math.max(0, Number(item.quantity) || 1),
             unit: item.unit || "pcs",
             category: item.category || "",
-            notes: item.notes || ""
+            notes: item.notes || "",
+            imageData: isSafeImageDataUrl(item.imageData) ? item.imageData : ""
           }));
           if (valid.length === 0) {
             showToast("No valid items found in file");

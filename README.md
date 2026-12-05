@@ -8,6 +8,7 @@ A lightweight, zero-build web app for tracking kitchen and storage room inventor
 - Instant search across item name, category, location, notes, and expiry date
 - Room, category, and status filters plus sorting
 - Quick quantity `−` / `+` controls, JSON export/import, and `localStorage` persistence
+- **Item Photos (No Storage Plan Required)**: Upload/capture photos that auto-compress in the browser (~20–50 KB) and sync directly inside Firebase Realtime Database
 - **Firebase Realtime Database Sync**: Real-time multi-device sync (`myapp-21ad9-default-rtdb`) + one-click **Push Local Items**
 
 ## Firebase Realtime Database Setup

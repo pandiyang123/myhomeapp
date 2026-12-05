@@ -114,6 +114,7 @@ export class FirebaseSyncClient {
               unit: String(data.unit || "pcs"),
               expiryDate: String(data.expiryDate || ""),
               notes: String(data.notes || ""),
+              imageData: typeof data.imageData === "string" ? data.imageData : "",
               createdAt: Number(data.createdAt) || Date.now()
             });
           }
@@ -145,6 +146,7 @@ export class FirebaseSyncClient {
       unit: String(item.unit || "pcs").trim() || "pcs",
       expiryDate: String(item.expiryDate || ""),
       notes: String(item.notes || "").trim(),
+      imageData: typeof item.imageData === "string" ? item.imageData : "",
       createdAt: Number(item.createdAt) || Date.now(),
       updatedAt: Date.now()
     };
