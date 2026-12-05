@@ -11,7 +11,7 @@ A lightweight, zero-build web app for tracking kitchen and storage room inventor
 - **Firebase Realtime Database Sync**: Real-time multi-device sync (`myapp-21ad9-default-rtdb`) + one-click **Push Local Items**
 
 ## Firebase Realtime Database Setup
-Pre-configured in [`firebase-config.js`](firebase-config.js) for project `myapp-21ad9` (`https://myapp-21ad9-default-rtdb.firebaseio.com`, path `/pantry_items`).
+Pre-configured in [`firebase-config.js`](firebase-config.js) for project `myapp-21ad9` (`https://myapp-21ad9-default-rtdb.asia-southeast1.firebasedatabase.app`, path `/pantry_items`).
 
 1. In [Firebase Console → Realtime Database → Rules](https://console.firebase.google.com/project/myapp-21ad9/database/myapp-21ad9-default-rtdb/rules), ensure read/write access is enabled for testing (or scoped to authenticated users for production):
    ```json

@@ -5,7 +5,7 @@
 export const DEFAULT_FIREBASE_CONFIG = {
   apiKey: "",
   authDomain: "myapp-21ad9.firebaseapp.com",
-  databaseURL: "https://myapp-21ad9-default-rtdb.firebaseio.com",
+  databaseURL: "https://myapp-21ad9-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "myapp-21ad9",
   storageBucket: "myapp-21ad9.firebasestorage.app",
   messagingSenderId: "",
