@@ -1,21 +1,32 @@
-(() => {
-  "use strict";
+import { DEFAULT_FIREBASE_CONFIG, DEFAULT_COLLECTION_NAME } from "./firebase-config.js";
+import {
+  FirebaseSyncClient,
+  isFirebaseConfigValid,
+  parseFirebaseConfigSnippet
+} from "./firebase-sync.js";
 
-  const STORAGE_KEY = "pantry_tracker_items_v1";
-  const SETTINGS_KEY = "pantry_tracker_settings_v1";
-  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const STORAGE_KEY = "pantry_tracker_items_v1";
+const SETTINGS_KEY = "pantry_tracker_settings_v1";
+const FIREBASE_STORAGE_KEY = "pantry_firebase_config_v1";
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-  const state = {
-    items: [],
-    alertDays: 7,
-    search: "",
-    location: "all",
-    category: "all",
-    status: "all",
-    sort: "expiry-asc",
-    alertDismissedKey: "",
-    lastNotifiedKey: ""
-  };
+const firebaseSync = new FirebaseSyncClient();
+
+const state = {
+  items: [],
+  alertDays: 7,
+  search: "",
+  location: "all",
+  category: "all",
+  status: "all",
+  sort: "expiry-asc",
+  alertDismissedKey: "",
+  lastNotifiedKey: "",
+  firebaseConfig: null,
+  firebaseCollection: DEFAULT_COLLECTION_NAME,
+  syncStatus: "local", // "local" | "connecting" | "connected" | "error"
+  syncError: ""
+};
 
   const els = {
     alertBanner: document.getElementById("alertBanner"),
@@ -70,6 +81,21 @@
     itemNotes: document.getElementById("itemNotes"),
     closeModalBtn: document.getElementById("closeModalBtn"),
     cancelModalBtn: document.getElementById("cancelModalBtn"),
+
+    cloudSyncBtn: document.getElementById("cloudSyncBtn"),
+    cloudSyncText: document.getElementById("cloudSyncText"),
+    firebaseModal: document.getElementById("firebaseModal"),
+    firebaseForm: document.getElementById("firebaseForm"),
+    closeFirebaseModalBtn: document.getElementById("closeFirebaseModalBtn"),
+    firebaseStatusBox: document.getElementById("firebaseStatusBox"),
+    fbPasteInput: document.getElementById("fbPasteInput"),
+    fbApiKey: document.getElementById("fbApiKey"),
+    fbProjectId: document.getElementById("fbProjectId"),
+    fbAuthDomain: document.getElementById("fbAuthDomain"),
+    fbAppId: document.getElementById("fbAppId"),
+    fbCollection: document.getElementById("fbCollection"),
+    fbDisconnectBtn: document.getElementById("fbDisconnectBtn"),
+    fbPushLocalBtn: document.getElementById("fbPushLocalBtn"),
 
     toast: document.getElementById("toast")
   };
@@ -630,7 +656,12 @@
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "/" && document.activeElement !== els.searchInput && !els.itemModal.open) {
+      if (
+        e.key === "/" &&
+        document.activeElement !== els.searchInput &&
+        !els.itemModal.open &&
+        !els.firebaseModal.open
+      ) {
         const tag = (document.activeElement && document.activeElement.tagName) || "";
         if (!["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
           e.preventDefault();
@@ -742,6 +773,11 @@
 
       state.alertDismissedKey = "";
       saveItems();
+      if (firebaseSync.connected) {
+        firebaseSync.upsertItem(payload).catch((err) => {
+          showToast(`Cloud save failed: ${err.message}`);
+        });
+      }
       closeModal();
       render();
     });
@@ -761,16 +797,25 @@
       if (action === "inc") {
         item.quantity = Number((Number(item.quantity) + 1).toFixed(2));
         saveItems();
+        if (firebaseSync.connected) {
+          firebaseSync.upsertItem(item).catch((err) => showToast(`Sync failed: ${err.message}`));
+        }
         render();
       } else if (action === "dec") {
         item.quantity = Math.max(0, Number((Number(item.quantity) - 1).toFixed(2)));
         saveItems();
+        if (firebaseSync.connected) {
+          firebaseSync.upsertItem(item).catch((err) => showToast(`Sync failed: ${err.message}`));
+        }
         render();
       } else if (action === "edit") {
         openModal(item);
       } else if (action === "delete") {
         state.items.splice(idx, 1);
         saveItems();
+        if (firebaseSync.connected) {
+          firebaseSync.deleteItem(item.id).catch((err) => showToast(`Cloud delete failed: ${err.message}`));
+        }
         showToast(`Removed "${item.name}"`);
         render();
       }
@@ -839,9 +884,15 @@
             showToast("No valid items found in file");
             return;
           }
+          const prevIds = state.items.map((i) => i.id);
           state.items = valid;
           state.alertDismissedKey = "";
           saveItems();
+          if (firebaseSync.connected) {
+            firebaseSync.replaceAll(valid, prevIds).catch((err) => {
+              showToast(`Cloud import failed: ${err.message}`);
+            });
+          }
           render();
           showToast(`Imported ${valid.length} items`);
         } catch (_) {
@@ -853,9 +904,16 @@
     });
 
     els.resetDemoBtn.addEventListener("click", () => {
-      state.items = buildSampleItems();
+      const prevIds = state.items.map((i) => i.id);
+      const samples = buildSampleItems();
+      state.items = samples;
       state.alertDismissedKey = "";
       saveItems();
+      if (firebaseSync.connected) {
+        firebaseSync.replaceAll(samples, prevIds).catch((err) => {
+          showToast(`Cloud sync failed: ${err.message}`);
+        });
+      }
       resetAllFilters();
       showToast("Loaded sample kitchen & storage items");
     });
@@ -863,16 +921,199 @@
     els.clearAllBtn.addEventListener("click", () => {
       if (state.items.length === 0) return;
       if (window.confirm("Remove all items from your inventory?")) {
+        const prevIds = state.items.map((i) => i.id);
         state.items = [];
         saveItems();
+        if (firebaseSync.connected) {
+          firebaseSync.replaceAll([], prevIds).catch((err) => {
+            showToast(`Cloud clear failed: ${err.message}`);
+          });
+        }
         render();
         showToast("Cleared all items");
       }
     });
+
+    els.cloudSyncBtn.addEventListener("click", openFirebaseModal);
+    els.closeFirebaseModalBtn.addEventListener("click", closeFirebaseModal);
+    els.firebaseModal.addEventListener("click", (e) => {
+      if (e.target === els.firebaseModal) closeFirebaseModal();
+    });
+
+    els.fbPasteInput.addEventListener("input", () => {
+      try {
+        const parsed = parseFirebaseConfigSnippet(els.fbPasteInput.value);
+        if (parsed && typeof parsed === "object") {
+          if (parsed.apiKey) els.fbApiKey.value = parsed.apiKey;
+          if (parsed.projectId) els.fbProjectId.value = parsed.projectId;
+          if (parsed.authDomain) els.fbAuthDomain.value = parsed.authDomain;
+          if (parsed.appId) els.fbAppId.value = parsed.appId;
+        }
+      } catch (_) {
+        // Wait until user finishes pasting valid object
+      }
+    });
+
+    els.firebaseForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const config = {
+        apiKey: els.fbApiKey.value.trim(),
+        projectId: els.fbProjectId.value.trim(),
+        authDomain: els.fbAuthDomain.value.trim(),
+        appId: els.fbAppId.value.trim()
+      };
+      const collectionName = els.fbCollection.value.trim() || DEFAULT_COLLECTION_NAME;
+
+      if (!isFirebaseConfigValid(config)) {
+        setSyncState("error", "Please enter both API Key and Project ID.");
+        return;
+      }
+
+      saveFirebaseConfig(config, collectionName);
+      connectToFirebase(config, collectionName);
+      showToast("Connecting to Firebase...");
+    });
+
+    els.fbPushLocalBtn.addEventListener("click", async () => {
+      if (!firebaseSync.connected) {
+        showToast("Connect to Firebase first");
+        return;
+      }
+      try {
+        const count = await firebaseSync.pushAll(state.items);
+        showToast(`Pushed ${count} item${count === 1 ? "" : "s"} to Firebase`);
+      } catch (err) {
+        setSyncState("error", err.message);
+        showToast(`Push failed: ${err.message}`);
+      }
+    });
+
+    els.fbDisconnectBtn.addEventListener("click", () => {
+      firebaseSync.disconnect();
+      localStorage.removeItem(FIREBASE_STORAGE_KEY);
+      state.firebaseConfig = null;
+      state.firebaseCollection = DEFAULT_COLLECTION_NAME;
+      setSyncState("local");
+      closeFirebaseModal();
+      showToast("Switched to local browser storage");
+    });
+  }
+
+  function loadFirebaseSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(FIREBASE_STORAGE_KEY) || "null");
+      if (saved && isFirebaseConfigValid(saved.config)) {
+        state.firebaseConfig = saved.config;
+        state.firebaseCollection = saved.collectionName || DEFAULT_COLLECTION_NAME;
+        return;
+      }
+    } catch (_) {
+      // Ignore malformed stored Firebase config
+    }
+
+    if (isFirebaseConfigValid(DEFAULT_FIREBASE_CONFIG)) {
+      state.firebaseConfig = { ...DEFAULT_FIREBASE_CONFIG };
+      state.firebaseCollection = DEFAULT_COLLECTION_NAME;
+    }
+  }
+
+  function saveFirebaseConfig(config, collectionName) {
+    state.firebaseConfig = config;
+    state.firebaseCollection = collectionName;
+    localStorage.setItem(
+      FIREBASE_STORAGE_KEY,
+      JSON.stringify({ config, collectionName })
+    );
+  }
+
+  function setSyncState(status, errorMessage = "") {
+    state.syncStatus = status;
+    state.syncError = errorMessage;
+
+    els.cloudSyncBtn.classList.remove("is-connecting", "is-connected", "is-error");
+    els.firebaseStatusBox.classList.remove("is-connected", "is-error");
+
+    if (status === "connecting") {
+      els.cloudSyncBtn.classList.add("is-connecting");
+      els.cloudSyncText.textContent = "Connecting...";
+      els.firebaseStatusBox.textContent = "Connecting to Cloud Firestore...";
+      els.fbPushLocalBtn.disabled = true;
+    } else if (status === "connected") {
+      els.cloudSyncBtn.classList.add("is-connected");
+      els.cloudSyncText.textContent = "Firebase Synced";
+      els.firebaseStatusBox.classList.add("is-connected");
+      els.firebaseStatusBox.textContent = `Connected to project "${state.firebaseConfig?.projectId}" (collection: ${state.firebaseCollection}).`;
+      els.fbPushLocalBtn.disabled = false;
+    } else if (status === "error") {
+      els.cloudSyncBtn.classList.add("is-error");
+      els.cloudSyncText.textContent = "Sync Error";
+      els.firebaseStatusBox.classList.add("is-error");
+      els.firebaseStatusBox.textContent = `Firebase error: ${errorMessage || "Check config & Firestore security rules."}`;
+      els.fbPushLocalBtn.disabled = !firebaseSync.connected;
+    } else {
+      els.cloudSyncText.textContent = "Local Only";
+      els.firebaseStatusBox.textContent =
+        "Not connected — items are saved in browser storage only.";
+      els.fbPushLocalBtn.disabled = true;
+    }
+  }
+
+  function connectToFirebase(config, collectionName) {
+    setSyncState("connecting");
+    try {
+      firebaseSync.connect(config, collectionName, {
+        onItems: (remoteItems, { isFirstSnapshot }) => {
+          setSyncState("connected");
+          if (remoteItems.length === 0 && isFirstSnapshot && state.items.length > 0) {
+            showToast("Firebase connected! Cloud is empty — click 'Push Local Items' to upload.");
+            return;
+          }
+          state.items = remoteItems.filter(isValidItem);
+          saveItems();
+          render();
+        },
+        onError: (err) => {
+          setSyncState("error", err?.message || "Permission or network error");
+        }
+      });
+    } catch (err) {
+      setSyncState("error", err?.message || "Invalid Firebase configuration");
+    }
+  }
+
+  function openFirebaseModal() {
+    els.fbPasteInput.value = "";
+    const cfg = state.firebaseConfig || DEFAULT_FIREBASE_CONFIG;
+    els.fbApiKey.value = cfg.apiKey || "";
+    els.fbProjectId.value = cfg.projectId || "";
+    els.fbAuthDomain.value = cfg.authDomain || "";
+    els.fbAppId.value = cfg.appId || "";
+    els.fbCollection.value = state.firebaseCollection || DEFAULT_COLLECTION_NAME;
+    setSyncState(state.syncStatus, state.syncError);
+
+    if (typeof els.firebaseModal.showModal === "function") {
+      els.firebaseModal.showModal();
+    } else {
+      els.firebaseModal.setAttribute("open", "");
+    }
+  }
+
+  function closeFirebaseModal() {
+    if (typeof els.firebaseModal.close === "function") {
+      els.firebaseModal.close();
+    } else {
+      els.firebaseModal.removeAttribute("open");
+    }
   }
 
   loadState();
+  loadFirebaseSettings();
   bindEvents();
   updateNotifyButton();
   render();
-})();
+
+  if (state.firebaseConfig && isFirebaseConfigValid(state.firebaseConfig)) {
+    connectToFirebase(state.firebaseConfig, state.firebaseCollection);
+  } else {
+    setSyncState("local");
+  }

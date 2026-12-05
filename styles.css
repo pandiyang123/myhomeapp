@@ -725,20 +725,88 @@ mark.hl {
 }
 
 .form-field input,
-.form-field select {
+.form-field select,
+.form-field textarea {
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 0.93rem;
+  font-family: inherit;
   color: var(--text);
   background: var(--surface);
 }
 
 .form-field input:focus,
-.form-field select:focus {
+.form-field select:focus,
+.form-field textarea:focus {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(36, 106, 71, 0.12);
+}
+
+.sync-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #9ca3af;
+  display: inline-block;
+}
+
+.sync-pill.is-connecting .sync-dot {
+  background: #d97706;
+}
+
+.sync-pill.is-connected {
+  border-color: var(--fresh-border);
+  background: var(--fresh-bg);
+  color: var(--fresh);
+}
+
+.sync-pill.is-connected .sync-dot {
+  background: var(--fresh);
+}
+
+.sync-pill.is-error {
+  border-color: var(--expired-border);
+  background: var(--expired-bg);
+  color: var(--expired);
+}
+
+.sync-pill.is-error .sync-dot {
+  background: var(--expired);
+}
+
+.sync-status-box {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+}
+
+.sync-status-box.is-connected {
+  background: var(--fresh-bg);
+  border-color: var(--fresh-border);
+  color: #14532d;
+}
+
+.sync-status-box.is-error {
+  background: var(--expired-bg);
+  border-color: var(--expired-border);
+  color: #7f1d1d;
+}
+
+.sync-modal-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.sync-footer-right {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .modal-footer {

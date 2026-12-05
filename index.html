@@ -19,6 +19,10 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="cloudSyncBtn" class="btn btn-ghost sync-pill" type="button" title="Configure Firebase Firestore sync">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="cloudSyncText">Local Only</span>
+        </button>
         <button id="notifyBtn" class="btn btn-ghost" type="button" title="Enable browser expiry notifications">
           <span aria-hidden="true">🔔</span>
           <span id="notifyBtnText">Enable Alerts</span>
@@ -231,8 +235,62 @@
     </form>
   </dialog>
 
+  <!-- Firebase Sync Modal -->
+  <dialog id="firebaseModal" class="modal" aria-labelledby="firebaseModalTitle">
+    <form id="firebaseForm" method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h2 id="firebaseModalTitle">Firebase Cloud Sync</h2>
+        <button id="closeFirebaseModalBtn" class="icon-btn" type="button" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="firebaseStatusBox" class="sync-status-box">
+        Not connected — items are saved in browser storage only.
+      </div>
+
+      <div class="form-grid">
+        <div class="form-field full">
+          <label for="fbPasteInput">Quick Paste <code>firebaseConfig</code> (optional)</label>
+          <textarea id="fbPasteInput" rows="3" placeholder='Paste { apiKey: "...", projectId: "...", ... } from Firebase Console'></textarea>
+        </div>
+
+        <div class="form-field">
+          <label for="fbApiKey">API Key <span class="req">*</span></label>
+          <input id="fbApiKey" type="text" placeholder="AIzaSy..." autocomplete="off" />
+        </div>
+
+        <div class="form-field">
+          <label for="fbProjectId">Project ID <span class="req">*</span></label>
+          <input id="fbProjectId" type="text" placeholder="my-home-app" autocomplete="off" />
+        </div>
+
+        <div class="form-field">
+          <label for="fbAuthDomain">Auth Domain</label>
+          <input id="fbAuthDomain" type="text" placeholder="my-home-app.firebaseapp.com" autocomplete="off" />
+        </div>
+
+        <div class="form-field">
+          <label for="fbAppId">App ID</label>
+          <input id="fbAppId" type="text" placeholder="1:123456:web:abc..." autocomplete="off" />
+        </div>
+
+        <div class="form-field full">
+          <label for="fbCollection">Firestore Collection Name</label>
+          <input id="fbCollection" type="text" value="pantry_items" placeholder="pantry_items" autocomplete="off" />
+        </div>
+      </div>
+
+      <div class="modal-footer sync-modal-footer">
+        <button id="fbDisconnectBtn" class="btn btn-ghost" type="button">Use Local Only</button>
+        <div class="sync-footer-right">
+          <button id="fbPushLocalBtn" class="btn btn-ghost" type="button">Push Local Items</button>
+          <button id="fbSaveConnectBtn" class="btn btn-primary" type="submit">Save &amp; Connect</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script defer src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
