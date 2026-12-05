@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pantry &amp; Storage Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🧺</div>
+        <div>
+          <h1>Pantry &amp; Storage Tracker</h1>
+          <p class="subtitle">Track kitchen &amp; storage room stock, quantities, and expiry dates</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="notifyBtn" class="btn btn-ghost" type="button" title="Enable browser expiry notifications">
+          <span aria-hidden="true">🔔</span>
+          <span id="notifyBtnText">Enable Alerts</span>
+        </button>
+        <button id="exportBtn" class="btn btn-ghost" type="button" title="Export inventory as JSON">
+          Export
+        </button>
+        <label class="btn btn-ghost file-btn" title="Import inventory from JSON">
+          Import
+          <input id="importInput" type="file" accept="application/json,.json" hidden />
+        </label>
+        <button id="addItemBtn" class="btn btn-primary" type="button">
+          + Add Item
+        </button>
+      </div>
+    </header>
+
+    <!-- Expiry Alert Banner -->
+    <section id="alertBanner" class="alert-banner hidden" aria-live="polite">
+      <div class="alert-banner-main">
+        <span class="alert-badge" id="alertBadge">!</span>
+        <div>
+          <strong id="alertTitle">Expiry Alert</strong>
+          <p id="alertMessage"></p>
+        </div>
+      </div>
+      <div class="alert-banner-actions">
+        <button id="viewUrgentBtn" class="btn btn-sm btn-alert" type="button">Show Expiring / Expired</button>
+        <button id="dismissAlertBtn" class="btn btn-sm btn-ghost" type="button" aria-label="Dismiss banner">Dismiss</button>
+      </div>
+    </section>
+
+    <!-- Summary Cards -->
+    <section class="stats-grid" aria-label="Inventory summary">
+      <button class="stat-card stat-total active-stat" type="button" data-status-filter="all">
+        <span class="stat-label">Total Items</span>
+        <strong class="stat-value" id="statTotal">0</strong>
+        <span class="stat-meta" id="statLocations">0 Kitchen · 0 Storage</span>
+      </button>
+
+      <button class="stat-card stat-expired" type="button" data-status-filter="expired">
+        <span class="stat-label">Expired</span>
+        <strong class="stat-value" id="statExpired">0</strong>
+        <span class="stat-meta">Needs immediate check</span>
+      </button>
+
+      <button class="stat-card stat-soon" type="button" data-status-filter="soon">
+        <span class="stat-label">Expiring Soon</span>
+        <strong class="stat-value" id="statSoon">0</strong>
+        <span class="stat-meta" id="statSoonMeta">Within 7 days</span>
+      </button>
+
+      <button class="stat-card stat-fresh" type="button" data-status-filter="fresh">
+        <span class="stat-label">Fresh / OK</span>
+        <strong class="stat-value" id="statFresh">0</strong>
+        <span class="stat-meta">Safe stock</span>
+      </button>
+    </section>
+
+    <!-- Search & Filter Toolbar -->
+    <section class="toolbar" aria-label="Search and filters">
+      <div class="search-wrap">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input
+          id="searchInput"
+          type="search"
+          placeholder="Search items by name, category, shelf/notes... (Press /)"
+          autocomplete="off"
+          aria-label="Search inventory items"
+        />
+        <button id="clearSearchBtn" class="clear-search hidden" type="button" aria-label="Clear search">&times;</button>
+      </div>
+
+      <div class="filters-row">
+        <div class="segmented" role="group" aria-label="Filter by location">
+          <button class="seg-btn active" type="button" data-location="all">All Rooms</button>
+          <button class="seg-btn" type="button" data-location="Kitchen">Kitchen</button>
+          <button class="seg-btn" type="button" data-location="Storage Room">Storage Room</button>
+        </div>
+
+        <select id="categoryFilter" aria-label="Filter by category">
+          <option value="all">All Categories</option>
+        </select>
+
+        <select id="statusFilter" aria-label="Filter by expiry status">
+          <option value="all">All Statuses</option>
+          <option value="urgent">Expired + Expiring Soon</option>
+          <option value="expired">Expired Only</option>
+          <option value="soon">Expiring Soon Only</option>
+          <option value="fresh">Fresh Only</option>
+        </select>
+
+        <select id="sortSelect" aria-label="Sort items">
+          <option value="expiry-asc">Expiry: Soonest First</option>
+          <option value="expiry-desc">Expiry: Latest First</option>
+          <option value="name-asc">Name: A → Z</option>
+          <option value="qty-asc">Quantity: Low → High</option>
+          <option value="added-desc">Recently Added</option>
+        </select>
+
+        <label class="threshold-control" title="Days before expiry to trigger alert">
+          <span>Alert window</span>
+          <input id="alertDaysInput" type="number" min="1" max="90" value="7" />
+          <span>days</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Inventory List -->
+    <main class="inventory-section">
+      <div class="section-header">
+        <h2 id="listHeading">Available Items</h2>
+        <div class="section-actions">
+          <span id="resultCount" class="result-count">0 items</span>
+          <button id="resetDemoBtn" class="btn-link" type="button">Load Sample Items</button>
+          <button id="clearAllBtn" class="btn-link danger-link" type="button">Clear All</button>
+        </div>
+      </div>
+
+      <div id="itemsContainer" class="items-grid" aria-live="polite"></div>
+
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-icon" aria-hidden="true">📦</div>
+        <h3 id="emptyTitle">No items found</h3>
+        <p id="emptyDesc">Add items in your kitchen or storage room to track quantities and expiry dates.</p>
+        <div class="empty-actions">
+          <button id="emptyAddBtn" class="btn btn-primary" type="button">+ Add First Item</button>
+          <button id="emptyResetFiltersBtn" class="btn btn-ghost hidden" type="button">Reset Filters</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add / Edit Modal -->
+  <dialog id="itemModal" class="modal" aria-labelledby="modalTitle">
+    <form id="itemForm" method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalTitle">Add Item</h2>
+        <button id="closeModalBtn" class="icon-btn" type="button" aria-label="Close modal">&times;</button>
+      </div>
+
+      <input type="hidden" id="itemId" />
+
+      <div class="form-grid">
+        <div class="form-field full">
+          <label for="itemName">Item Name <span class="req">*</span></label>
+          <input id="itemName" type="text" required maxlength="80" placeholder="e.g., Whole Milk, Basmati Rice, Olive Oil" />
+        </div>
+
+        <div class="form-field">
+          <label for="itemLocation">Location <span class="req">*</span></label>
+          <select id="itemLocation" required>
+            <option value="Kitchen">Kitchen</option>
+            <option value="Storage Room">Storage Room</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="itemCategory">Category</label>
+          <input id="itemCategory" list="categorySuggestions" maxlength="40" placeholder="e.g., Dairy, Grains, Canned" />
+          <datalist id="categorySuggestions">
+            <option value="Dairy &amp; Eggs"></option>
+            <option value="Grains &amp; Pasta"></option>
+            <option value="Canned &amp; Jarred"></option>
+            <option value="Spices &amp; Condiments"></option>
+            <option value="Vegetables &amp; Fruits"></option>
+            <option value="Snacks &amp; Beverages"></option>
+            <option value="Baking"></option>
+            <option value="Frozen"></option>
+            <option value="Household"></option>
+          </datalist>
+        </div>
+
+        <div class="form-field">
+          <label for="itemQty">Quantity <span class="req">*</span></label>
+          <input id="itemQty" type="number" min="0" step="any" required value="1" />
+        </div>
+
+        <div class="form-field">
+          <label for="itemUnit">Unit</label>
+          <input id="itemUnit" list="unitSuggestions" maxlength="20" placeholder="pcs, kg, L, packs" value="pcs" />
+          <datalist id="unitSuggestions">
+            <option value="pcs"></option>
+            <option value="kg"></option>
+            <option value="g"></option>
+            <option value="L"></option>
+            <option value="ml"></option>
+            <option value="packs"></option>
+            <option value="bottles"></option>
+            <option value="cans"></option>
+            <option value="jars"></option>
+          </datalist>
+        </div>
+
+        <div class="form-field full">
+          <label for="itemExpiry">Expiry Date <span class="req">*</span></label>
+          <input id="itemExpiry" type="date" required />
+        </div>
+
+        <div class="form-field full">
+          <label for="itemNotes">Shelf / Notes</label>
+          <input id="itemNotes" type="text" maxlength="120" placeholder="e.g., Top fridge shelf, Rack B2, Opened on Monday" />
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="cancelModalBtn" class="btn btn-ghost" type="button">Cancel</button>
+        <button id="saveItemBtn" class="btn btn-primary" type="submit">Save Item</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script defer src="app.js"></script>
+</body>
+</html>
